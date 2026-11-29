@@ -13,7 +13,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** Keeps outbound transfers alive when the activity is backgrounded or closed. */
 class OutgoingTransferService : Service() {
-    private data class Job(val host: String, val port: Int, val token: String, val text: String?, val uris: List<Uri>)
+    private data class Job(
+        val host: String,
+        val port: Int,
+        val token: String,
+        val text: String?,
+        val uris: List<Uri>,
+        var nextUriIndex: Int = 0,
+    )
     private val executor = Executors.newSingleThreadExecutor()
     private val busy = AtomicBoolean(false)
     @Volatile private var pending: Job? = null
@@ -65,10 +72,36 @@ class OutgoingTransferService : Service() {
     }
 
     private fun runWithReconnect(job: Job) {
+        val sender = LanKuuSender(contentResolver)
+        if (job.text != null) {
+            runCurrentWithReconnect { progress ->
+                sender.sendText(job.host, job.port, job.token, job.text, progress)
+            }
+            return
+        }
+
+        while (job.nextUriIndex < job.uris.size) {
+            val currentIndex = job.nextUriIndex
+            val uri = job.uris[currentIndex]
+            publish(STATE_RUNNING, "Sending file ${currentIndex + 1} of ${job.uris.size}", 0)
+            runCurrentWithReconnect { progress ->
+                sender.sendFile(job.host, job.port, job.token, uri, progress)
+            }
+            // Advance only after the receiver has acknowledged this exact file.
+            // A retry or a manual Resume now starts at the failed file, never at
+            // the first completed file in the batch.
+            job.nextUriIndex += 1
+        }
+    }
+
+    private fun runCurrentWithReconnect(sendCurrent: ((Long, Long) -> Unit) -> Unit) {
         var last: Throwable? = null
         repeat(3) { attempt ->
             if (cancelled) error("Transfer cancelled")
-            try { runJob(job); return }
+            try {
+                sendCurrent(::publishProgress)
+                return
+            }
             catch (error: Throwable) {
                 last = error
                 if (attempt < 2) {
@@ -80,18 +113,10 @@ class OutgoingTransferService : Service() {
         throw last ?: IllegalStateException("Transfer failed")
     }
 
-    private fun runJob(job: Job) {
-        val sender = LanKuuSender(contentResolver)
-        val callback: (Long, Long) -> Unit = { sent, total ->
+    private fun publishProgress(sent: Long, total: Long) {
             if (cancelled) error("Transfer cancelled")
             val percent = if (total == 0L) 100 else ((sent * 100) / total).toInt()
             publish(STATE_RUNNING, "Sending · $percent%", percent)
-        }
-        job.text?.let { sender.sendText(job.host, job.port, job.token, it, callback) }
-            ?: job.uris.forEachIndexed { index, uri ->
-                publish(STATE_RUNNING, "Sending file ${index + 1} of ${job.uris.size}", 0)
-                sender.sendFile(job.host, job.port, job.token, uri, callback)
-            }
     }
 
     private fun publish(state: String, message: String, progress: Int) {
