@@ -10,6 +10,8 @@ import stat
 import subprocess
 import sys
 import tarfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -20,20 +22,32 @@ DESTINATION = Path(
         "LANKUU_MIRROR_DESTINATION", "desktop/src-tauri/resources/mirror-player"
     )
 )
-BTBN_RELEASE = "autobuild-2026-11-13-12-43"
-BTBN_BASE = f"https://github.com/BtbN/FFmpeg-Builds/releases/download/{BTBN_RELEASE}"
-WINDOWS_ASSET = "ffmpeg-n8.1.3-35-gf1acb0a266-win64-lgpl-8.1.zip"
-WINDOWS_SHA256 = "ea5e260eb3d669aff29e7bfc100e0ed9ea633e37f02fee358f6d164cb946e421"
-LINUX_ASSET = "ffmpeg-n8.1.3-35-gf1acb0a266-linux64-lgpl-8.1.tar.xz"
-LINUX_SHA256 = "c807f1054031e614e60f11482a8729bc8b442e9bddad3464282c164c88565747"
+BTBN_RELEASE = "autobuild-2026-11-27-12-42"
+BTBN_BASE = f"https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/{BTBN_RELEASE}"
+WINDOWS_ASSET = "ffmpeg-n8.1.3-41-ga8029b6528-win64-lgpl-8.1.zip"
+WINDOWS_SHA256 = "566c6ee6ec15f36580116117a0ffc20431d5c7ce2dcae1d456e98d19e66a8878"
+LINUX_ASSET = "ffmpeg-n8.1.3-41-ga8029b6528-linux64-lgpl-8.1.tar.xz"
+LINUX_SHA256 = "93622dc7d79d0e4611b792a4d1b2f2f042001fc817e31d3863e316cbb4187a97"
 
 
 def download_verified(asset: str, expected_sha256: str) -> bytes:
     url = f"{BTBN_BASE}/{asset}"
     print(f"downloading pinned runtime {url}", flush=True)
     request = urllib.request.Request(url, headers={"User-Agent": "LanKuu release builder"})
-    with urllib.request.urlopen(request) as response:
-        payload = response.read()
+    payload = None
+    for attempt in range(1, 4):
+        try:
+            with urllib.request.urlopen(request, timeout=180) as response:
+                payload = response.read()
+            break
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as error:
+            if attempt == 3:
+                sys.exit(f"could not download pinned runtime after {attempt} attempts: {error}")
+            delay = 2**attempt
+            print(f"download attempt {attempt} failed ({error}); retrying in {delay}s", flush=True)
+            time.sleep(delay)
+    if payload is None:
+        sys.exit("pinned runtime download returned no data")
     actual = hashlib.sha256(payload).hexdigest()
     if actual != expected_sha256:
         sys.exit(f"checksum mismatch for {asset}: expected {expected_sha256}, got {actual}")
