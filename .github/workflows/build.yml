@@ -36,7 +36,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: LanKuu-0.6.1-Android
+          name: LanKuu-0.6.3-Android
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -51,26 +51,26 @@ jobs:
             os: ubuntu-22.04
             args: --bundles deb
             targets: ""
-            artifact: LanKuu-0.6.1-Ubuntu-x64
+            artifact: LanKuu-0.6.3-Ubuntu-x64
             files: |
               target/release/bundle/deb/*.deb
           - label: Windows x64
             os: windows-latest
             args: --bundles nsis
             targets: ""
-            artifact: LanKuu-0.6.1-Windows-x64
+            artifact: LanKuu-0.6.3-Windows-x64
             files: target/release/bundle/nsis/*.exe
           - label: macOS Apple Silicon
             os: macos-15
             args: --target aarch64-apple-darwin --bundles dmg
             targets: aarch64-apple-darwin
-            artifact: LanKuu-0.6.1-macOS-Apple-Silicon
+            artifact: LanKuu-0.6.3-macOS-Apple-Silicon
             files: target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
           - label: macOS Intel
             os: macos-15-intel
             args: --target x86_64-apple-darwin --bundles dmg
             targets: x86_64-apple-darwin
-            artifact: LanKuu-0.6.1-macOS-Intel
+            artifact: LanKuu-0.6.3-macOS-Intel
             files: target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
 
     steps:

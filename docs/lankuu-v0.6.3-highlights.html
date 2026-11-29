@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>LanKuu v0.6.3 — Release Deck</title>
+    <style>
+        :root {
+            --ink: #10172a;
+            --muted: #71809a;
+            --blue: #1877f2;
+            --mint: #40d9a0;
+            --line: #e5ebf5
+        }
+
+        * {
+            box-sizing: border-box
+        }
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #eaf0fb;
+            font-family: Inter, system-ui, sans-serif;
+            color: var(--ink)
+        }
+
+        .deck {
+            height: 100vh;
+            min-height: 620px;
+            overflow: hidden;
+            position: relative;
+            background: #fff
+        }
+
+        .slide {
+            position: absolute;
+            inset: 0;
+            padding: 6.5vh 10vw 12vh;
+            display: flex;
+            align-items: center;
+            gap: 7vw;
+            opacity: 0;
+            transform: translateX(8%);
+            pointer-events: none;
+            transition: opacity .4s, transform .55s cubic-bezier(.2, .8, .2, 1);
+            background: radial-gradient(circle at 90% 12%, #ddf8ff 0 10%, transparent 29%), radial-gradient(circle at 5% 94%, #e8e0ff 0 12%, transparent 37%), #fff
+        }
+
+        .slide.active {
+            opacity: 1;
+            transform: none;
+            pointer-events: auto
+        }
+
+        .slide.out {
+            transform: translateX(-8%)
+        }
+
+        .copy {
+            width: 47%;
+            max-width: 610px
+        }
+
+        .eyebrow {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: var(--blue);
+            font-size: 13px;
+            font-weight: 850;
+            letter-spacing: 1.3px
+        }
+
+        .eyebrow img {
+            width: 40px;
+            height: 40px;
+            border-radius: 12px
+        }
+
+        h1 {
+            margin: 28px 0 20px;
+            font-size: clamp(48px, 5.1vw, 83px);
+            letter-spacing: -.075em;
+            line-height: .98
+        }
+
+        h1 span {
+            color: var(--blue)
+        }
+
+        .lead {
+            font-size: clamp(17px, 1.55vw, 23px);
+            line-height: 1.45;
+            color: var(--muted);
+            font-weight: 550
+        }
+
+        .tag {
+            display: inline-block;
+            margin-top: 24px;
+            padding: 10px 15px;
+            border-radius: 99px;
+            background: #eaf3ff;
+            color: var(--blue);
+            font-size: 14px;
+            font-weight: 800
+        }
+
+        .art {
+            width: 43%;
+            min-width: 350px;
+            height: min(47vw, 510px);
+            border-radius: 40px;
+            position: relative;
+            overflow: hidden;
+            border: 1px solid var(--line);
+            box-shadow: 0 26px 65px #1d315619
+        }
+
+        .number {
+            position: absolute;
+            right: 10vw;
+            top: 7vh;
+            color: #a7b4ca;
+            font-size: 14px;
+            font-weight: 850;
+            letter-spacing: 1px
+        }
+
+        .nav {
+            position: absolute;
+            z-index: 9;
+            left: 10vw;
+            right: 10vw;
+            bottom: 4vh;
+            display: flex;
+            align-items: center;
+            justify-content: space-between
+        }
+
+        .dots {
+            display: flex;
+            gap: 9px
+        }
+
+        .dot {
+            width: 9px;
+            height: 9px;
+            border: 0;
+            border-radius: 99px;
+            background: #d7dfed;
+            padding: 0;
+            cursor: pointer;
+            transition: .2s
+        }
+
+        .dot.active {
+            width: 30px;
+            background: var(--blue)
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px
+        }
+
+        .control {
+            width: 52px;
+            height: 52px;
+            border: 1px solid var(--line);
+            border-radius: 17px;
+            background: #fff;
+            font-size: 24px;
+            cursor: pointer;
+            box-shadow: 0 8px 20px #1c305411
+        }
+
+        .control:hover {
+            color: var(--blue);
+            border-color: #a9c9ff
+        }
+
+        .hint {
+            position: absolute;
+            right: 10vw;
+            bottom: 5.7vh;
+            color: #9ba8ba;
+            font-size: 13px;
+            font-weight: 700
+        }
+
+        .cover {
+            background: linear-gradient(145deg, #126fe9, #5b9dff);
+            border: 0
+        }
+
+        .orbit {
+            position: absolute;
+            width: 78%;
+            aspect-ratio: 1;
+            left: 11%;
+            top: 10%;
+            border: 1px solid #ffffff4d;
+            border-radius: 50%;
+            box-shadow: 0 0 0 38px #ffffff12, 0 0 0 76px #ffffff0b
+        }
+
+        .shield {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            place-items: center
+        }
+
+        .shield svg {
+            width: 55%;
+            filter: drop-shadow(0 18px 19px #0d4fa84d)
+        }
+
+        .security {
+            background: #10203c;
+            border: 0
+        }
+
+        .ring {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            border: 1px solid #3a639a;
+            border-radius: 50%;
+            transform: translate(-50%, -50%)
+        }
+
+        .ring.a {
+            width: 360px;
+            height: 360px
+        }
+
+        .ring.b {
+            width: 500px;
+            height: 500px;
+            border-color: #264875
+        }
+
+        .qr {
+            position: absolute;
+            width: 195px;
+            height: 195px;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            padding: 19px;
+            border-radius: 24px;
+            background: #fff;
+            box-shadow: 0 20px 35px #0004
+        }
+
+        .qr svg {
+            width: 100%;
+            height: 100%
+        }
+
+        .key {
+            position: absolute;
+            right: 44px;
+            bottom: 35px;
+            width: 64px;
+            height: 64px;
+            display: grid;
+            place-items: center;
+            border-radius: 20px;
+            background: var(--mint);
+            font-size: 30px
+        }
+
+        .transfer {
+            background: #f3fbff
+        }
+
+        .transfer-card {
+            position: absolute;
+            inset: 13%;
+            padding: 28px;
+            border-radius: 30px;
+            background: #fff;
+            box-shadow: 0 17px 40px #14406b14
+        }
+
+        .file {
+            height: 54px;
+            margin: 17px 0;
+            display: flex;
+            align-items: center;
+            gap: 13px;
+            padding: 0 16px;
+            border-radius: 16px;
+            background: #f5f8fd;
+            font-weight: 800
+        }
+
+        .file i {
+            width: 28px;
+            height: 34px;
+            border: 2px solid var(--blue);
+            border-radius: 7px;
+            background: #d9ebff
+        }
+
+        .bar {
+            flex: 1;
+            height: 8px;
+            border-radius: 9px;
+            background: #e5ecf6;
+            overflow: hidden
+        }
+
+        .bar b {
+            display: block;
+            width: 78%;
+            height: 100%;
+            border-radius: 9px;
+            background: linear-gradient(90deg, var(--blue), #57d9ff)
+        }
+
+        .file:nth-child(2) .bar b {
+            width: 56%
+        }
+
+        .file:nth-child(3) .bar b {
+            width: 92%
+        }
+
+        .speed {
+            position: absolute;
+            right: 30px;
+            bottom: 25px;
+            padding: 12px 15px;
+            border-radius: 15px;
+            background: #11355e;
+            color: #fff;
+            font-weight: 850
+        }
+
+        .background {
+            background: linear-gradient(160deg, #f0fff8, #effaf7)
+        }
+
+        .phone {
+            position: absolute;
+            width: 230px;
+            height: 416px;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            border: 10px solid #111d31;
+            border-radius: 39px;
+            background: #fff;
+            box-shadow: 18px 22px 0 #d6f5e6
+        }
+
+        .phone:before {
+            content: "";
+            position: absolute;
+            top: 10px;
+            left: 72px;
+            width: 66px;
+            height: 7px;
+            border-radius: 9px;
+            background: #111d31
+        }
+
+        .phone-screen {
+            margin: 65px 22px 0;
+            padding: 22px 15px;
+            border-radius: 22px;
+            background: #f3f7fc
+        }
+
+        .progress {
+            height: 9px;
+            border-radius: 99px;
+            overflow: hidden;
+            background: #dce8e6
+        }
+
+        .progress b {
+            display: block;
+            width: 72%;
+            height: 100%;
+            background: var(--mint)
+        }
+
+        .retry {
+            margin-top: 19px;
+            padding: 11px;
+            border-radius: 13px;
+            background: #e5fff3;
+            color: #098b61;
+            text-align: center;
+            font-weight: 800;
+            font-size: 13px
+        }
+
+        .bubble {
+            position: absolute;
+            right: 35px;
+            top: 65px;
+            padding: 14px;
+            border-radius: 18px;
+            background: #fff;
+            color: #248768;
+            box-shadow: 0 10px 25px #163a2a17;
+            font-weight: 800
+        }
+
+        .mirror {
+            background: linear-gradient(145deg, #10203b, #172b50);
+            border: 0
+        }
+
+        .screen {
+            position: absolute;
+            border: 4px solid #62a4ff;
+            background: linear-gradient(145deg, #254b89, #192d54);
+            border-radius: 14px;
+            box-shadow: 0 17px 22px #0004
+        }
+
+        .screen:after {
+            content: "";
+            position: absolute;
+            width: 25%;
+            height: 4px;
+            bottom: -13px;
+            left: 38%;
+            background: #62a4ff
+        }
+
+        .one {
+            width: 50%;
+            height: 34%;
+            right: 10%;
+            top: 17%
+        }
+
+        .two {
+            width: 43%;
+            height: 29%;
+            left: 10%;
+            bottom: 21%;
+            border-color: #52dfc0;
+            background: linear-gradient(145deg, #1e685f, #173e4b)
+        }
+
+        .two:after {
+            background: #52dfc0
+        }
+
+        .waves {
+            position: absolute;
+            left: 43%;
+            top: 45%;
+            width: 70px;
+            height: 70px;
+            border: 3px solid #fff;
+            border-left-color: transparent;
+            border-bottom-color: transparent;
+            border-radius: 50%;
+            transform: rotate(45deg)
+        }
+
+        .waves:after {
+            content: "";
+            position: absolute;
+            inset: 12px;
+            border: 3px solid #fff;
+            border-left-color: transparent;
+            border-bottom-color: transparent;
+            border-radius: 50%
+        }
+
+        @media(max-width:800px) {
+            body {
+                overflow: auto
+            }
+
+            .deck {
+                height: auto;
+                min-height: 100vh
+            }
+
+            .slide {
+                position: relative;
+                display: none;
+                padding: 8vh 8vw 17vh;
+                flex-direction: column;
+                align-items: flex-start
+            }
+
+            .slide.active {
+                display: flex
+            }
+
+            .copy,
+            .art {
+                width: 100%;
+                min-width: 0
+            }
+
+            .art {
+                height: 350px
+            }
+
+            .number,
+            .hint {
+                display: none
+            }
+
+            .nav {
+                position: fixed;
+                left: 8vw;
+                right: 8vw;
+                bottom: 3vh
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <main class="deck">
+        <section class="slide active">
+            <div class="copy">
+                <div class="eyebrow"><img src="../branding/lankuu-red-panda-master.png" alt="LanKuu"> LANKUU · v0.6.3
+                </div>
+                <h1>Built for <span>private</span> sharing.</h1>
+                <p class="lead">A faster, safer LanKuu experience — across phone and desktop.</p><b class="tag">Scan ·
+                    Pair · Share</b>
+            </div>
+            <div class="art cover"><i class="orbit"></i>
+                <div class="shield"><svg viewBox="0 0 220 250" fill="none">
+                        <path d="M110 10 191 41v66c0 58-35 103-81 126-46-23-81-68-81-126V41l81-31Z" fill="#fff"
+                            fill-opacity=".16" stroke="#fff" stroke-width="4" />
+                        <path d="M75 117h70v56H75zM87 117V96a23 23 0 0 1 46 0v21M110 137v18" stroke="#fff"
+                            stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg></div>
+            </div><b class="number">01 / 05</b>
+        </section>
+        <section class="slide">
+            <div class="copy">
+                <div class="eyebrow">SECURITY UPGRADE</div>
+                <h1>One scan.<br><span>One trusted</span> connection.</h1>
+                <p class="lead">QR-only pairing keeps unknown devices out. Every file, message and setup signal is
+                    protected.</p><b class="tag">X25519 · HKDF · AES-256-GCM</b>
+            </div>
+            <div class="art security"><i class="ring a"></i><i class="ring b"></i>
+                <div class="qr"><svg viewBox="0 0 110 110">
+                        <rect width="110" height="110" fill="white" />
+                        <g fill="#10203c">
+                            <path
+                                d="M4 4h29v29H4zM10 10h17v17H10zM77 4h29v29H77zM83 10h17v17H83zM4 77h29v29H4zM10 83h17v17H10zM42 6h8v8h-8zm12 0h8v8h-8zm-12 12h8v8h-8zm12 8h10v8H54zm-12 13h8v8h-8zm12 0h8v8h-8zm12-12h8v8h-8zm12 13h8v8h-8zm-34 12h8v8h-8zm12 0h8v20h-8zm12 0h8v8h-8zm12 0h8v20h-8zm12 0h8v8h-8zm-48 28h8v8h-8zm12-12h8v20h-8zm24 12h8v8h-8zm12-12h8v20h-8zm12 12h8v8h-8z" />
+                        </g>
+                    </svg></div><b class="key">⌁</b>
+            </div><b class="number">02 / 05</b>
+        </section>
+        <section class="slide">
+            <div class="copy">
+                <div class="eyebrow">TRANSFER PERFORMANCE</div>
+                <h1>Send <span>more.</span><br>Wait less.</h1>
+                <p class="lead">Stream large files, send multiple files in order, and keep your data safely moving
+                    without cloud storage.</p><b class="tag">Streaming · Multi-file · No overwrite</b>
+            </div>
+            <div class="art transfer">
+                <div class="transfer-card">
+                    <div class="file"><i></i>project.zip <span class="bar"><b></b></span></div>
+                    <div class="file"><i></i>photos <span class="bar"><b></b></span></div>
+                    <div class="file"><i></i>video.mp4 <span class="bar"><b></b></span></div>
+                    <div class="speed">↑ Fast local transfer</div>
+                </div>
+            </div><b class="number">03 / 05</b>
+        </section>
+        <section class="slide">
+            <div class="copy">
+                <div class="eyebrow">ANDROID EXPERIENCE</div>
+                <h1>Keep sharing.<br><span>Stay free.</span></h1>
+                <p class="lead">LanKuu keeps sending in the background with transfer progress, auto retry and a clear
+                    Resume action when needed.</p><b class="tag">Background · Progress · Retry</b>
+            </div>
+            <div class="art background"><b class="bubble">✓ Sending in background</b>
+                <div class="phone">
+                    <div class="phone-screen"><b>Sending video.mp4</b>
+                        <div class="progress"><b></b></div>
+                        <div class="retry">Connection restored · continuing</div>
+                    </div>
+                </div>
+            </div><b class="number">04 / 05</b>
+        </section>
+        <section class="slide">
+            <div class="copy">
+                <div class="eyebrow">MIRROR + EVERYWHERE</div>
+                <h1>See more.<br><span>Everywhere.</span></h1>
+                <p class="lead">Low-latency encrypted H.264 mirroring, up to four Android screens, with one release for
+                    all your devices.</p><b class="tag">Android · Windows · macOS · Ubuntu</b>
+            </div>
+            <div class="art mirror"><i class="screen one"></i><i class="screen two"></i><i class="waves"></i></div><b
+                class="number">05 / 05</b>
+        </section>
+        <nav class="nav">
+            <div class="dots"></div>
+            <div class="controls"><button class="control prev" aria-label="Previous slide">←</button><button
+                    class="control next" aria-label="Next slide">→</button></div>
+        </nav>
+        <div class="hint">Use ← → keys</div>
+    </main>
+    <script>const s = [...document.querySelectorAll('.slide')], d = document.querySelector('.dots'); let n = 0; s.forEach((_, i) => { let b = document.createElement('button'); b.className = 'dot' + (!i ? ' active' : ''); b.onclick = () => go(i); d.append(b) }); function go(i) { if (i === n) return; let old = n; s[n].classList.add('out'); s[n].classList.remove('active'); n = (i + s.length) % s.length; s[n].classList.remove('out'); s[n].classList.add('active');[...d.children].forEach((x, j) => x.classList.toggle('active', j === n)); setTimeout(() => s[old].classList.remove('out'), 600) } document.querySelector('.next').onclick = () => go(n + 1); document.querySelector('.prev').onclick = () => go(n - 1); document.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); go(n + 1) } if (e.key === 'ArrowLeft') { e.preventDefault(); go(n - 1) } });</script>
+</body>
+
+</html>
