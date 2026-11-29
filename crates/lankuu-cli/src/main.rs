@@ -1,12 +1,12 @@
 use lankuu_core::network::{self, ReceivedPayload};
 use lankuu_core::{
-    copy_exact, write_header, Header, PayloadKind, ACK_OK, DEFAULT_TRANSFER_PORT, DISCOVERY_PORT,
-    DISCOVERY_QUERY, DISCOVERY_RESPONSE_PREFIX, MAX_TEXT_BYTES,
+    DEFAULT_TRANSFER_PORT, DISCOVERY_PORT, DISCOVERY_QUERY, DISCOVERY_RESPONSE_PREFIX,
+    MAX_TEXT_BYTES,
 };
 use std::env;
-use std::fs::{self, File};
-use std::io::{self, BufReader, Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
+use std::fs;
+use std::io;
+use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{
@@ -31,8 +31,8 @@ Examples:
   lankuu send 192.168.1.42 ./movie.mkv
   lankuu send-text 192.168.1.42 "hello from Ubuntu"
 
-MVP note: traffic is not encrypted yet. Use LanKuu only on a trusted LAN.
-Pairing note: set LANKUU_PAIRING_TOKEN to the token embedded in the receiver's QR code.
+Security note: file and text transfers use AES-256-GCM authenticated encryption.
+Pairing note: set LANKUU_PAIRING_TOKEN to the QR pairing secret; it is never sent over the network.
 "#;
 
 type AppResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -167,27 +167,12 @@ fn send_file_command(arguments: &[String]) -> AppResult<()> {
     if !metadata.is_file() {
         return Err(format!("{} is not a regular file", path.display()).into());
     }
-    let name = path
-        .file_name()
-        .and_then(|value| value.to_str())
-        .ok_or("file name must be valid UTF-8")?
-        .to_owned();
-
-    let file = File::open(&path)?;
-    let mut reader = BufReader::with_capacity(1024 * 1024, file);
-    let header = Header {
-        kind: PayloadKind::File,
-        name,
-        payload_len: metadata.len(),
-        pairing_token,
-    };
-
     println!(
         "Sending {} ({} bytes) to {host}…",
         path.display(),
         metadata.len()
     );
-    send_payload(host, port, &header, &mut reader)?;
+    network::send_file(host, port, &pairing_token, &path, |_, _| {})?;
     println!("Transfer complete.");
     Ok(())
 }
@@ -204,37 +189,8 @@ fn send_text_command(arguments: &[String]) -> AppResult<()> {
     if text.len() as u64 > MAX_TEXT_BYTES {
         return Err(format!("text is larger than the {} byte limit", MAX_TEXT_BYTES).into());
     }
-    let header = Header {
-        kind: PayloadKind::Text,
-        name: "message.txt".to_owned(),
-        payload_len: text.len() as u64,
-        pairing_token,
-    };
-    let mut bytes = text.as_bytes();
-
-    send_payload(host, port, &header, &mut bytes)?;
+    network::send_text(host, port, &pairing_token, &text, |_, _| {})?;
     println!("Text delivered.");
-    Ok(())
-}
-
-fn send_payload<R: Read>(host: &str, port: u16, header: &Header, reader: &mut R) -> AppResult<()> {
-    let mut addresses = (host, port).to_socket_addrs()?;
-    let address = addresses
-        .next()
-        .ok_or("host did not resolve to an address")?;
-    let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(8))?;
-    stream.set_nodelay(true)?;
-    stream.set_read_timeout(Some(Duration::from_secs(30)))?;
-    write_header(&mut stream, header)?;
-    copy_exact(reader, &mut stream, header.payload_len)?;
-    stream.flush()?;
-    stream.shutdown(Shutdown::Write)?;
-
-    let mut acknowledgment = [0_u8; 2];
-    stream.read_exact(&mut acknowledgment)?;
-    if &acknowledgment != ACK_OK {
-        return Err("receiver rejected the transfer".into());
-    }
     Ok(())
 }
 

@@ -31,8 +31,8 @@
     <string name="mirror_invalid_request">The mirroring request is incomplete.</string>
     <string name="mirror_permission_unavailable">Android could not create the screen-capture session.</string>
     <string name="stream_details">Stream details</string>
-    <string name="mirror_quality">H.264 · 30 FPS · up to 1280 px</string>
-    <string name="mirror_quality_details">WebRTC adapts bitrate to Wi-Fi conditions and protects the video with DTLS-SRTP encryption.</string>
+    <string name="mirror_quality">H.264 · 30 FPS · up to 960 px</string>
+    <string name="mirror_quality_details">WebRTC prioritizes frame cadence and adapts resolution before adding latency on Wi-Fi.</string>
     <string name="privacy_permission">You stay in control</string>
     <string name="privacy_permission_details">Android asks for permission for every session and shows a persistent notification while your screen is shared.</string>
     <string name="mirror_notification_channel">Screen mirroring</string>
@@ -46,6 +46,7 @@
     <string name="destination">Destination</string>
     <string name="no_destination">No device selected\nDiscover a device or enter its IP address</string>
     <string name="selected_device_format">%1$s\n%2$s</string>
+    <string name="paired_device_format">%1$s · Paired\n%2$s</string>
     <string name="device_address_format">%1$s:%2$d</string>
     <string name="manual_destination">Manual device\n%1$s</string>
     <string name="manual_device">Manual device</string>
@@ -64,7 +65,10 @@
     <string name="camera_unavailable">No available camera was found. Enter the desktop address manually.</string>
     <string name="invalid_lankuu_qr">That isn’t a valid LanKuu connection code.</string>
     <string name="scan_pairing_required">Scan the desktop LanKuu QR code before sending or receiving files.</string>
-    <string name="connected_to">Connected to %1$s</string>
+    <string name="paired_with">Paired with %1$s</string>
+    <string name="checking_paired_receiver">Paired with %1$s. Checking receiver…</string>
+    <string name="paired_receiver_ready">%1$s is paired and ready to receive.</string>
+    <string name="paired_receiver_unavailable">%1$s is paired, but its receiver is not available. Open LanKuu and turn on receiving.</string>
     <string name="discover_short">Discover</string>
     <string name="refresh_short">Refresh</string>
     <string name="searching">Searching…</string>
@@ -126,6 +130,6 @@
     <string name="no_activity">Transfers and receiver updates will appear here.</string>
     <string name="ready_trusted_network">Ready on your local network</string>
     <string name="enter_peer_ip">Enter a destination IP or discover nearby devices first.</string>
-    <string name="security_note">LanKuu 0.6 · Use only on a trusted local network</string>
+    <string name="security_note">LanKuu 0.6.1 · Use only on a trusted local network</string>
     <string name="direct_transfer_note">Direct transfer · No cloud storage</string>
 </resources>

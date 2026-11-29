@@ -15,7 +15,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -32,6 +32,10 @@
             android:foregroundServiceType="mediaProjection" />
         <service
             android:name=".FileReceiveService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".OutgoingTransferService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
         <activity

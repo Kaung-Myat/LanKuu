@@ -1,10 +1,12 @@
 package dev.lankuu.app
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.Inet4Address
 import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
 
@@ -17,15 +19,16 @@ internal object LanKuuDiscovery {
             DatagramSocket().use { socket ->
                 socket.broadcast = true
                 socket.soTimeout = 250
-                val broadcast = InetAddress.getByName("255.255.255.255")
-                socket.send(
-                    DatagramPacket(
-                        LanKuuProtocol.discoveryQuery,
-                        LanKuuProtocol.discoveryQuery.size,
-                        broadcast,
-                        LanKuuProtocol.discoveryPort,
-                    ),
-                )
+                broadcastAddresses(context).forEach { broadcast ->
+                    socket.send(
+                        DatagramPacket(
+                            LanKuuProtocol.discoveryQuery,
+                            LanKuuProtocol.discoveryQuery.size,
+                            broadcast,
+                            LanKuuProtocol.discoveryPort,
+                        ),
+                    )
+                }
 
                 val deadline = System.currentTimeMillis() + timeoutMillis
                 val buffer = ByteArray(512)
@@ -44,6 +47,27 @@ internal object LanKuuDiscovery {
             }
         }
         return found.values.toList()
+    }
+
+    private fun broadcastAddresses(context: Context): Set<InetAddress> {
+        val addresses = linkedSetOf(InetAddress.getByName("255.255.255.255"))
+        val connectivity = context.applicationContext
+            .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val properties = connectivity?.activeNetwork?.let(connectivity::getLinkProperties)
+        properties?.linkAddresses
+            ?.filter { it.address is Inet4Address && it.prefixLength in 1..30 }
+            ?.forEach { link ->
+                val bytes = link.address.address.copyOf()
+                var prefixBits = link.prefixLength
+                for (index in bytes.indices) {
+                    val networkBits = prefixBits.coerceIn(0, 8)
+                    val mask = if (networkBits == 0) 0 else (0xff shl (8 - networkBits)) and 0xff
+                    bytes[index] = ((bytes[index].toInt() and mask) or (mask xor 0xff)).toByte()
+                    prefixBits -= networkBits
+                }
+                addresses += InetAddress.getByAddress(bytes)
+            }
+        return addresses
     }
 
     inline fun <T> withMulticastLock(context: Context, block: () -> T): T {

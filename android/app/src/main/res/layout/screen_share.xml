@@ -241,9 +241,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="50dp"
                 android:layout_marginTop="11dp"
-                android:drawableEnd="@drawable/ic_send"
-                android:drawablePadding="8dp"
-                android:drawableTint="@color/button_text"
                 android:text="@string/send_text" />
 
             <LinearLayout

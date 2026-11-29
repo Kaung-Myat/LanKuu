@@ -1,19 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item
-        android:left="4dp"
-        android:right="4dp"
-        android:state_selected="true">
-        <shape android:shape="oval">
-            <solid android:color="@color/floating_nav_active" />
-        </shape>
-    </item>
-    <item
-        android:left="4dp"
-        android:right="4dp"
         android:state_pressed="true">
-        <shape android:shape="oval">
-            <solid android:color="@color/floating_nav_pressed" />
+        <shape android:shape="rectangle">
+            <solid android:color="@color/surface_pressed" />
+            <corners android:radius="12dp" />
         </shape>
     </item>
     <item android:drawable="@color/transparent" />

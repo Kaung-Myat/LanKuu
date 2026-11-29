@@ -8,11 +8,11 @@ use lankuu_core::{Header, PayloadKind, DEFAULT_TRANSFER_PORT};
 use qrcode::{render::svg, QrCode};
 use serde::Serialize;
 use std::fs;
-use std::net::{TcpListener, UdpSocket};
+use std::net::{IpAddr, TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     Arc, Mutex,
 };
 use std::thread;
@@ -28,6 +28,8 @@ struct MirrorTask {
     stop: Arc<AtomicBool>,
     thread: thread::JoinHandle<()>,
 }
+const MAX_TRANSFER_WORKERS: usize = 4;
+const MIN_UNAUTHENTICATED_CONNECTION_INTERVAL: Duration = Duration::from_secs(1);
 
 struct DesktopState {
     receiver: Mutex<Option<ReceiverTask>>,
@@ -295,7 +297,10 @@ fn start_receiver(app: AppHandle, state: State<'_, DesktopState>) -> Result<Rece
     let thread_app = app.clone();
     let thread_output = output.clone();
     let pairing_token = state.pairing_token.clone();
+    let active_transfers = Arc::new(AtomicUsize::new(0));
     let task = thread::spawn(move || {
+        let mut recent_peers: std::collections::HashMap<IpAddr, Instant> =
+            std::collections::HashMap::new();
         let responder =
             spawn_discovery_responder(device_name, DEFAULT_TRANSFER_PORT, responder_stop);
         emit_receiver_status(&thread_app, true);
@@ -303,13 +308,26 @@ fn start_receiver(app: AppHandle, state: State<'_, DesktopState>) -> Result<Rece
         while !thread_stop.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((stream, peer)) => {
-                    handle_incoming(
-                        &thread_app,
-                        stream,
-                        peer.ip().to_string(),
-                        &thread_output,
-                        &pairing_token,
-                    );
+                    let now = Instant::now();
+                    if recent_peers.get(&peer.ip()).is_some_and(|last| {
+                        now.duration_since(*last) < MIN_UNAUTHENTICATED_CONNECTION_INTERVAL
+                    }) {
+                        drop(stream);
+                        continue;
+                    }
+                    recent_peers.insert(peer.ip(), now);
+                    if !try_acquire(&active_transfers, MAX_TRANSFER_WORKERS) {
+                        drop(stream);
+                        continue;
+                    }
+                    let app = thread_app.clone();
+                    let output = thread_output.clone();
+                    let token = pairing_token.clone();
+                    let active = Arc::clone(&active_transfers);
+                    thread::spawn(move || {
+                        handle_incoming(&app, stream, peer.ip().to_string(), &output, &token);
+                        active.fetch_sub(1, Ordering::Release);
+                    });
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     thread::sleep(Duration::from_millis(120));
@@ -328,6 +346,24 @@ fn start_receiver(app: AppHandle, state: State<'_, DesktopState>) -> Result<Rece
 
     *receiver = Some(ReceiverTask { stop, thread: task });
     Ok(receiver_view(true))
+}
+
+fn try_acquire(active: &AtomicUsize, limit: usize) -> bool {
+    let mut current = active.load(Ordering::Acquire);
+    loop {
+        if current >= limit {
+            return false;
+        }
+        match active.compare_exchange_weak(
+            current,
+            current + 1,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
+            Ok(_) => return true,
+            Err(actual) => current = actual,
+        }
+    }
 }
 
 #[tauri::command]

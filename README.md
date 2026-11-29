@@ -14,7 +14,7 @@ to an Ubuntu desktop at the same time. No account or cloud relay is required.
 
 > [!IMPORTANT]
 > LanKuu is currently an MVP. Use it only on a trusted local network. File and
-> text transfers require a QR pairing token but are not yet encrypted. WebRTC
+> text transfers require a QR pairing token and use AES-256-GCM encryption. WebRTC
 > mirror media is encrypted with DTLS-SRTP and its signaling requires the same
 > QR pairing token.
 
@@ -243,7 +243,7 @@ flowchart TB
     Registry -.->|Stop command over data channel| C
 ```
 
-Android captures at up to 30 fps with a 1280-pixel longest-side cap. Native
+Android captures at up to 30 fps with a 960-pixel longest-side cap. Native
 Rust code terminates WebRTC, reconstructs complete Annex-B H.264 access units,
 and feeds an independent low-latency FFplay process for every session. The
 desktop caches SPS/PPS plus the current GOP so reopening a player does not wait
@@ -348,7 +348,7 @@ LanKuu/
 
 ## Security and limitations
 
-- File and text traffic has no encryption, authentication, pairing, or
+- File and text traffic uses QR-derived AES-256-GCM authenticated encryption;
   receiver approval yet.
 - Mirror media is encrypted by WebRTC, but TCP signaling and device metadata
   are not authenticated.

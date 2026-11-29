@@ -12,13 +12,16 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.graphics.Color
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -39,6 +42,7 @@ class MainActivity : Activity() {
     private lateinit var activityScreen: View
     private lateinit var navShare: View
     private lateinit var navCast: View
+    private lateinit var navPair: View
     private lateinit var navInbox: View
     private lateinit var navActivity: View
     private lateinit var inboxBadge: TextView
@@ -49,6 +53,8 @@ class MainActivity : Activity() {
     private lateinit var message: EditText
     private lateinit var characterCount: TextView
     private lateinit var status: TextView
+    private lateinit var transferProgress: ProgressBar
+    private lateinit var resumeTransfer: Button
     private lateinit var receiverTitle: TextView
     private lateinit var receiverCaption: TextView
     private lateinit var receiverToggle: Switch
@@ -69,6 +75,7 @@ class MainActivity : Activity() {
     private var unreadItems = 0
     private var mirrorReceiverRegistered = false
     private var receiverEventRegistered = false
+    private var transferEventRegistered = false
     private var pendingMirrorEndpoint: MirrorEndpoint? = null
     private var pendingNetworkPermissionAction: NetworkPermissionAction? = null
     private var selectedConnection: LanKuuConnection? = null
@@ -84,10 +91,26 @@ class MainActivity : Activity() {
             intent?.getStringExtra(FileReceiveService.EXTRA_MESSAGE)?.let(::showStatus)
         }
     }
+    private val transferEventReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val message = intent?.getStringExtra(OutgoingTransferService.EXTRA_MESSAGE) ?: return
+            val state = intent.getStringExtra(OutgoingTransferService.EXTRA_STATE)
+            val progress = intent.getIntExtra(OutgoingTransferService.EXTRA_PROGRESS, -1)
+            status.text = message
+            transferProgress.visibility = if (state == OutgoingTransferService.STATE_COMPLETE) View.GONE else View.VISIBLE
+            transferProgress.isIndeterminate = progress < 0
+            if (progress >= 0) transferProgress.progress = progress
+            resumeTransfer.visibility = if (state == OutgoingTransferService.STATE_FAILED) View.VISIBLE else View.GONE
+            if (state == OutgoingTransferService.STATE_COMPLETE || state == OutgoingTransferService.STATE_FAILED) addActivity(message)
+            setSending(state == OutgoingTransferService.STATE_RUNNING || state == OutgoingTransferService.STATE_RECONNECTING)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureEdgeToEdge()
         setContentView(R.layout.activity_main)
+        applySystemInsets()
         bindViews()
         bindActions()
         showScreen(Screen.SHARE)
@@ -95,10 +118,56 @@ class MainActivity : Activity() {
         if (FileReceiveService.active) setReceiverReadyUi()
     }
 
+    private fun configureEdgeToEdge() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        }
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+    }
+
+    private fun applySystemInsets() {
+        val root = findViewById<View>(R.id.root_container)
+        val content = findViewById<View>(R.id.main_content)
+        val navigation = findViewById<View>(R.id.floating_bottom_navigation)
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            val top: Int
+            val bottom: Int
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val systemBars = insets.getInsets(WindowInsets.Type.systemBars())
+                top = systemBars.top
+                bottom = systemBars.bottom
+            } else {
+                @Suppress("DEPRECATION")
+                top = insets.systemWindowInsetTop
+                @Suppress("DEPRECATION")
+                bottom = insets.systemWindowInsetBottom
+            }
+            root.setPadding(0, top, 0, 0)
+            content.setPadding(0, 0, 0, dp(84) + bottom)
+            navigation.setPadding(dp(4), 0, dp(4), bottom)
+            navigation.layoutParams = navigation.layoutParams.apply {
+                height = dp(68) + bottom
+            }
+            insets
+        }
+        root.requestApplyInsets()
+    }
+
     override fun onStart() {
         super.onStart()
         registerMirrorReceiver()
         registerReceiverEventReceiver()
+        if (!transferEventRegistered) {
+            registerNotExportedReceiver(transferEventReceiver, IntentFilter(OutgoingTransferService.ACTION_EVENT))
+            transferEventRegistered = true
+        }
         updateMirrorUi(ScreenCastService.active, null)
     }
 
@@ -111,6 +180,7 @@ class MainActivity : Activity() {
             unregisterReceiver(receiverEventReceiver)
             receiverEventRegistered = false
         }
+        if (transferEventRegistered) { unregisterReceiver(transferEventReceiver); transferEventRegistered = false }
         super.onStop()
     }
 
@@ -196,6 +266,7 @@ class MainActivity : Activity() {
         activityScreen = findViewById(R.id.activity_screen)
         navShare = findViewById(R.id.nav_share)
         navCast = findViewById(R.id.nav_cast)
+        navPair = findViewById(R.id.nav_pair)
         navInbox = findViewById(R.id.nav_inbox)
         navActivity = findViewById(R.id.nav_activity)
         inboxBadge = findViewById(R.id.inbox_badge)
@@ -206,6 +277,8 @@ class MainActivity : Activity() {
         message = findViewById(R.id.message_input)
         characterCount = findViewById(R.id.character_count)
         status = findViewById(R.id.status_text)
+        transferProgress = findViewById(R.id.transfer_progress)
+        resumeTransfer = findViewById(R.id.resume_transfer)
         receiverTitle = findViewById(R.id.receiver_title)
         receiverCaption = findViewById(R.id.receiver_caption)
         receiverToggle = findViewById(R.id.receiver_toggle)
@@ -226,6 +299,7 @@ class MainActivity : Activity() {
     private fun bindActions() {
         navShare.setOnClickListener { showScreen(Screen.SHARE) }
         navCast.setOnClickListener { showScreen(Screen.CAST) }
+        navPair.setOnClickListener { scanConnectionCode() }
         navInbox.setOnClickListener { showScreen(Screen.INBOX) }
         navActivity.setOnClickListener { showScreen(Screen.ACTIVITY) }
         findViewById<View>(R.id.clear_inbox).setOnClickListener { clearInbox() }
@@ -234,6 +308,10 @@ class MainActivity : Activity() {
         scanCastButton.setOnClickListener { scanConnectionCode() }
         sendTextButton.setOnClickListener { sendText() }
         sendFileButton.setOnClickListener { chooseFiles() }
+        resumeTransfer.setOnClickListener {
+            startForegroundService(Intent(this, OutgoingTransferService::class.java).setAction(OutgoingTransferService.ACTION_RETRY))
+            resumeTransfer.visibility = View.GONE
+        }
         castButton.setOnClickListener {
             if (ScreenCastService.active) stopMirroring() else requestScreenCapture()
         }
@@ -265,13 +343,6 @@ class MainActivity : Activity() {
         navCast.isSelected = screen == Screen.CAST
         navInbox.isSelected = screen == Screen.INBOX
         navActivity.isSelected = screen == Screen.ACTIVITY
-        listOf(navShare, navCast, navInbox, navActivity).forEach { item ->
-            item.animate()
-                .scaleX(if (item.isSelected) 1.06f else 1f)
-                .scaleY(if (item.isSelected) 1.06f else 1f)
-                .setDuration(160L)
-                .start()
-        }
         if (screen == Screen.INBOX) {
             unreadItems = 0
             updateInboxBadge()
@@ -367,8 +438,26 @@ class MainActivity : Activity() {
         }
         selectConnection(connection)
         PairingStore.save(this, connection.pairingToken!!)
-        toast(getString(R.string.connected_to, connection.name))
-        showStatus(getString(R.string.connected_to, connection.name))
+        toast(getString(R.string.paired_with, connection.name))
+        showStatus(getString(R.string.checking_paired_receiver, connection.name))
+        verifyPairedReceiver(connection)
+    }
+
+    private fun verifyPairedReceiver(connection: LanKuuConnection) {
+        worker.execute {
+            val receiverReady = runCatching { LanKuuDiscovery.discover(this) }
+                .getOrDefault(emptyList())
+                .any { device ->
+                    device.host == connection.host && device.port == connection.transferPort
+                }
+            if (selectedConnection != connection) return@execute
+            val message = if (receiverReady) {
+                getString(R.string.paired_receiver_ready, connection.name)
+            } else {
+                getString(R.string.paired_receiver_unavailable, connection.name)
+            }
+            showStatus(message)
+        }
     }
 
     private fun selectConnection(connection: LanKuuConnection) {
@@ -376,7 +465,7 @@ class MainActivity : Activity() {
         peerHost.setText(connection.host)
         castHost.setText(connection.mirrorAddress)
         selectedDevice.text = getString(
-            R.string.selected_device_format,
+            if (connection.pairingToken != null) R.string.paired_device_format else R.string.selected_device_format,
             connection.name,
             connection.host,
         )
@@ -499,30 +588,13 @@ class MainActivity : Activity() {
             return
         }
         setSending(true)
-        showStatus(getString(R.string.sending_text, host))
-        worker.execute {
-            runCatching {
-                LanKuuSender(contentResolver).sendText(
-                    host,
-                    destination.transferPort,
-                    destination.pairingToken!!,
-                    text,
-                )
-            }
-                .onSuccess {
-                    runOnUiThread {
-                        message.text.clear()
-                        toast(getString(R.string.text_delivered, host))
-                    }
-                    showStatus(getString(R.string.text_delivered, host))
-                }
-                .onFailure {
-                    val error = getString(R.string.send_failed, it.userMessage())
-                    showStatus(error)
-                    runOnUiThread { toast(error) }
-                }
-            runOnUiThread { setSending(false) }
-        }
+        startForegroundService(Intent(this, OutgoingTransferService::class.java)
+            .setAction(OutgoingTransferService.ACTION_SEND_TEXT)
+            .putExtra(OutgoingTransferService.EXTRA_HOST, host)
+            .putExtra(OutgoingTransferService.EXTRA_PORT, destination.transferPort)
+            .putExtra(OutgoingTransferService.EXTRA_TOKEN, destination.pairingToken!!)
+            .putExtra(OutgoingTransferService.EXTRA_TEXT, text))
+        message.text.clear()
     }
 
     private fun chooseFiles() {
@@ -563,29 +635,12 @@ class MainActivity : Activity() {
         val destination = validatedConnection() ?: return
         val host = destination.host
         setSending(true)
-        showStatus(getString(R.string.preparing_files, uris.size, host), addToActivity = false)
-        worker.execute {
-            runCatching {
-                LanKuuSender(contentResolver).sendFiles(
-                    host,
-                    destination.transferPort,
-                    destination.pairingToken!!,
-                    uris,
-                ) { index, total, name ->
-                    showStatus(
-                        getString(R.string.sending_file_progress, index, total, name, host),
-                        addToActivity = false,
-                    )
-                }
-            }
-                .onSuccess { result -> showBatchResult(host, uris.size, result) }
-                .onFailure {
-                    val error = getString(R.string.send_failed, it.userMessage())
-                    showStatus(error)
-                    runOnUiThread { toast(error) }
-                }
-            runOnUiThread { setSending(false) }
-        }
+        startForegroundService(Intent(this, OutgoingTransferService::class.java)
+            .setAction(OutgoingTransferService.ACTION_SEND_FILES)
+            .putExtra(OutgoingTransferService.EXTRA_HOST, host)
+            .putExtra(OutgoingTransferService.EXTRA_PORT, destination.transferPort)
+            .putExtra(OutgoingTransferService.EXTRA_TOKEN, destination.pairingToken!!)
+            .putStringArrayListExtra(OutgoingTransferService.EXTRA_URIS, ArrayList(uris.map(Uri::toString))))
     }
 
     private fun showBatchResult(host: String, total: Int, result: LanKuuSender.BatchResult) {

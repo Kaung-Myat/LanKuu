@@ -6,6 +6,8 @@
 /desktop/src-tauri/resources/mirror-player/*
 !/desktop/src-tauri/resources/mirror-player/.gitkeep
 *.part
+*.jks
+*.keystore
 __pycache__/
 .idea/
 *.iml

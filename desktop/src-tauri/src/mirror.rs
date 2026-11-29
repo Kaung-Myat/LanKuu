@@ -1,3 +1,6 @@
+use lankuu_core::{
+    accept_handshake, crypt_frame, decrypt_frame, random_nonce_prefix, GCM_TAG_BYTES, MAGIC,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -6,7 +9,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     mpsc, Arc, Mutex,
 };
 use std::thread;
@@ -32,6 +35,8 @@ pub const SIGNAL_PORT: u16 = 45_456;
 pub const MAX_CONCURRENT_SESSIONS: usize = 4;
 const MAX_SIGNAL_BYTES: usize = 1_048_576;
 const SIGNAL_TIMEOUT: Duration = Duration::from_secs(25);
+const AUTH_SIGNAL_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_SIGNAL_WORKERS: usize = 8;
 const MAX_BOOTSTRAP_FRAMES: usize = 180;
 const MAX_BOOTSTRAP_BYTES: usize = 8 * 1024 * 1024;
 static NEXT_FALLBACK_SESSION_ID: AtomicU64 = AtomicU64::new(1);
@@ -142,7 +147,6 @@ struct IncomingOffer {
     device_id: String,
     device_name: String,
     platform: String,
-    pairing_token: String,
 }
 
 struct RegisteredSession {
@@ -354,37 +358,50 @@ pub fn run(
         .enable_all()
         .build()
         .map_err(|error| format!("could not start the native WebRTC runtime: {error}"))?;
-    let mut workers = Vec::new();
+    let active_workers = Arc::new(AtomicUsize::new(0));
 
     while !receiver_stop.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((mut stream, peer_address)) => {
+                if !try_acquire_worker(&active_workers) {
+                    drop(stream);
+                    continue;
+                }
                 let worker_stop = Arc::clone(&receiver_stop);
                 let worker_sessions = sessions.clone();
                 let worker_app = app.clone();
                 let expected_pairing_token = expected_pairing_token.clone();
                 let runtime_handle = runtime.handle().clone();
-                workers.push(thread::spawn(move || {
+                let active_workers = Arc::clone(&active_workers);
+                thread::spawn(move || {
                     if let Err(error) = configure_signal_stream(&stream) {
-                        let _ = write_error(&mut stream, &error);
+                        eprintln!("could not configure mirror signal: {error}");
+                        active_workers.fetch_sub(1, Ordering::Release);
                         return;
                     }
-                    let offer = match read_offer(&mut stream) {
+                    let signal_key =
+                        match accept_signal_handshake(&mut stream, &expected_pairing_token) {
+                            Ok(key) => key,
+                            Err(_) => {
+                                active_workers.fetch_sub(1, Ordering::Release);
+                                return;
+                            }
+                        };
+                    let offer = match read_offer(&mut stream, &signal_key) {
                         Ok(offer) => offer,
                         Err(error) => {
-                            let _ = write_error(&mut stream, &error);
+                            let _ = write_encrypted_error(&mut stream, &signal_key, &error);
+                            active_workers.fetch_sub(1, Ordering::Release);
                             return;
                         }
                     };
-                    if offer.pairing_token != expected_pairing_token {
-                        let _ = write_error(&mut stream, "this device has not been paired");
-                        return;
-                    }
+                    let _ = configure_authenticated_signal_stream(&stream);
                     let registered =
                         match worker_sessions.register(&offer, peer_address.ip().to_string()) {
                             Ok(session) => session,
                             Err(error) => {
-                                let _ = write_error(&mut stream, &error);
+                                let _ = write_encrypted_error(&mut stream, &signal_key, &error);
+                                active_workers.fetch_sub(1, Ordering::Release);
                                 return;
                             }
                         };
@@ -397,9 +414,10 @@ pub fn run(
                         Arc::clone(&worker_stop),
                         worker_sessions.clone(),
                         worker_app.clone(),
+                        &signal_key,
                     ));
                     if let Err(error) = result {
-                        let _ = write_error(&mut stream, &error);
+                        let _ = write_encrypted_error(&mut stream, &signal_key, &error);
                         let _ = worker_sessions.update_status(&registered.id, "failed");
                         emit_sessions(&worker_app, &worker_sessions);
                         let _ = worker_app.emit(
@@ -410,7 +428,8 @@ pub fn run(
                     }
                     worker_sessions.remove(&registered.id);
                     emit_sessions(&worker_app, &worker_sessions);
-                }));
+                    active_workers.fetch_sub(1, Ordering::Release);
+                });
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(Duration::from_millis(60));
@@ -422,10 +441,25 @@ pub fn run(
     sessions.stop_all();
     let _ = app.emit("mirror-stop-all", ());
     emit_sessions(&app, &sessions);
-    for worker in workers {
-        let _ = worker.join();
-    }
     Ok(())
+}
+
+fn try_acquire_worker(active: &AtomicUsize) -> bool {
+    let mut current = active.load(Ordering::Acquire);
+    loop {
+        if current >= MAX_SIGNAL_WORKERS {
+            return false;
+        }
+        match active.compare_exchange_weak(
+            current,
+            current + 1,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
+            Ok(_) => return true,
+            Err(value) => current = value,
+        }
+    }
 }
 
 async fn run_native_session(
@@ -435,6 +469,7 @@ async fn run_native_session(
     receiver_stop: Arc<AtomicBool>,
     sessions: SessionRegistry,
     app: AppHandle,
+    signal_key: &[u8; 32],
 ) -> Result<(), String> {
     let mut media_engine = MediaEngine::default();
     media_engine
@@ -666,7 +701,7 @@ async fn run_native_session(
         .local_description()
         .await
         .ok_or_else(|| "native WebRTC did not produce an answer".to_owned())?;
-    write_rtc_description(signal, &local)?;
+    write_rtc_description(signal, &local, signal_key)?;
     let _ = sessions.update_status(&session.id, "connecting");
     emit_sessions(&app, &sessions);
 
@@ -1056,12 +1091,43 @@ fn contains_idr_nalu(frame: &[u8]) -> bool {
 
 fn configure_signal_stream(stream: &TcpStream) -> Result<(), String> {
     stream
+        .set_read_timeout(Some(AUTH_SIGNAL_TIMEOUT))
+        .and_then(|_| stream.set_write_timeout(Some(AUTH_SIGNAL_TIMEOUT)))
+        .map_err(|error| format!("could not configure signaling connection: {error}"))
+}
+fn configure_authenticated_signal_stream(stream: &TcpStream) -> Result<(), String> {
+    stream
         .set_read_timeout(Some(SIGNAL_TIMEOUT))
         .and_then(|_| stream.set_write_timeout(Some(SIGNAL_TIMEOUT)))
         .map_err(|error| format!("could not configure signaling connection: {error}"))
 }
 
-fn read_offer(stream: &mut TcpStream) -> Result<IncomingOffer, String> {
+fn accept_signal_handshake(
+    stream: &mut TcpStream,
+    pairing_token: &str,
+) -> Result<[u8; 32], String> {
+    let mut magic = [0_u8; 8];
+    stream
+        .read_exact(&mut magic)
+        .map_err(|error| error.to_string())?;
+    if &magic != MAGIC {
+        return Err("unsupported signaling protocol".to_owned());
+    }
+    let mut client_public = [0_u8; 32];
+    stream
+        .read_exact(&mut client_public)
+        .map_err(|error| error.to_string())?;
+    let (server_public, mac, key) =
+        accept_handshake(pairing_token, client_public).map_err(|error| error.to_string())?;
+    stream
+        .write_all(&server_public)
+        .and_then(|_| stream.write_all(&mac))
+        .and_then(|_| stream.flush())
+        .map_err(|error| error.to_string())?;
+    Ok(key)
+}
+
+fn read_offer(stream: &mut TcpStream, key: &[u8; 32]) -> Result<IncomingOffer, String> {
     let mut length_bytes = [0_u8; 4];
     stream
         .read_exact(&mut length_bytes)
@@ -1071,7 +1137,13 @@ fn read_offer(stream: &mut TcpStream) -> Result<IncomingOffer, String> {
     stream
         .read_exact(&mut body)
         .map_err(|error| format!("could not read WebRTC offer: {error}"))?;
-    parse_offer(&body)
+    if body.len() < 8 + GCM_TAG_BYTES {
+        return Err("invalid encrypted WebRTC offer".to_owned());
+    }
+    let prefix: [u8; 8] = body[..8].try_into().unwrap();
+    let plaintext = decrypt_frame(key, &prefix, 0, &body[8..])
+        .map_err(|_| "this device has not been paired".to_owned())?;
+    parse_offer(&plaintext)
 }
 
 fn parse_offer(body: &[u8]) -> Result<IncomingOffer, String> {
@@ -1086,7 +1158,6 @@ fn parse_offer(body: &[u8]) -> Result<IncomingOffer, String> {
         device_id: json_string(&value, "deviceId", "legacy-device"),
         device_name: json_string(&value, "deviceName", "Android device"),
         platform: json_string(&value, "platform", "android"),
-        pairing_token: json_string(&value, "pairingToken", ""),
     })
 }
 
@@ -1153,16 +1224,34 @@ fn validate_signal_length(length_bytes: [u8; 4]) -> Result<usize, String> {
 fn write_rtc_description(
     stream: &mut TcpStream,
     description: &RTCSessionDescription,
+    key: &[u8; 32],
 ) -> Result<(), String> {
     let body = serde_json::to_vec(description)
         .map_err(|error| format!("could not serialize WebRTC answer: {error}"))?;
-    write_signal(stream, &body)
+    write_encrypted_signal(stream, key, &body)
 }
 
-fn write_error(stream: &mut TcpStream, error: &str) -> Result<(), String> {
+fn write_encrypted_error(
+    stream: &mut TcpStream,
+    key: &[u8; 32],
+    error: &str,
+) -> Result<(), String> {
     let body = serde_json::to_vec(&json!({ "error": error }))
         .map_err(|serialize_error| serialize_error.to_string())?;
-    write_signal(stream, &body)
+    write_encrypted_signal(stream, key, &body)
+}
+
+fn write_encrypted_signal(
+    stream: &mut TcpStream,
+    key: &[u8; 32],
+    body: &[u8],
+) -> Result<(), String> {
+    let prefix = random_nonce_prefix();
+    let encrypted = crypt_frame(key, &prefix, 0, body)
+        .map_err(|_| "could not encrypt WebRTC signal".to_owned())?;
+    let mut frame = prefix.to_vec();
+    frame.extend_from_slice(&encrypted);
+    write_signal(stream, &frame)
 }
 
 fn write_signal(stream: &mut TcpStream, body: &[u8]) -> Result<(), String> {

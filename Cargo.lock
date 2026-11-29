@@ -2091,18 +2091,26 @@ dependencies = [
 
 [[package]]
 name = "lankuu"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "lankuu-core",
 ]
 
 [[package]]
 name = "lankuu-core"
-version = "0.6.0"
+version = "0.6.1"
+dependencies = [
+ "aes-gcm",
+ "hkdf",
+ "hmac",
+ "rand",
+ "sha2",
+ "x25519-dalek",
+]
 
 [[package]]
 name = "lankuu-desktop"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "base64 0.22.1",
  "lankuu-core",

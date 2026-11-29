@@ -1,4 +1,4 @@
-# LanKuu Mirror Protocol v3
+# LanKuu Mirror Protocol v4
 
 LanKuu v3 extends the direct-LAN WebRTC protocol with concurrent source
 sessions, device identity metadata, and a small control data channel. A desktop
@@ -38,7 +38,7 @@ peer connection available for the Play action. The session's Stop action ends
 only that peer connection. Turning off the receiver stops every session and
 prevents new connections.
 
-Every stream is still H.264/AVC at up to 30 fps and a 1280-pixel longest-side
+Every stream is still H.264/AVC at up to 30 fps and a 960-pixel longest-side
 cap. Each session owns a native Rust `RTCPeerConnection`. Rust depacketizes RTP
 into complete Annex-B H.264 access units and writes them directly to an
 independent FFplay window per session. This avoids both Ubuntu WebKit's missing
@@ -82,6 +82,8 @@ supported: Android's system screen-capture consent remains mandatory.
 
 ## Security
 
-DTLS-SRTP encrypts each WebRTC session, but the LAN signaling endpoint and
-device metadata are not authenticated yet. Device pairing, approval, and a
-trusted-device store are required before the stable release.
+The QR pairing secret authenticates an ephemeral X25519 handshake. Signaling
+uses an HKDF-derived per-connection AES-256-GCM key, providing forward secrecy.
+WebRTC then protects media and data channels with DTLS-SRTP. The
+desktop still treats each newly scanned QR secret as a separate trust session;
+there is no permanent trusted-device list.

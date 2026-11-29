@@ -162,15 +162,37 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - name: Build installable APK
+      - name: Decode Android release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "ANDROID_KEYSTORE_BASE64 is not configured"; exit 1; }
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/lankuu-release.jks
+
+      - name: Build signed release APK
         working-directory: android
-        run: ./gradlew assembleDebug
+        env:
+          LANKUU_ANDROID_KEYSTORE_PATH: lankuu-release.jks
+          LANKUU_ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          LANKUU_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          LANKUU_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$LANKUU_ANDROID_STORE_PASSWORD" || { echo "ANDROID_STORE_PASSWORD is not configured"; exit 1; }
+          test -n "$LANKUU_ANDROID_KEY_ALIAS" || { echo "ANDROID_KEY_ALIAS is not configured"; exit 1; }
+          test -n "$LANKUU_ANDROID_KEY_PASSWORD" || { echo "ANDROID_KEY_PASSWORD is not configured"; exit 1; }
+          ./gradlew assembleRelease
+
+      - name: Verify Android APK signature
+        run: |
+          APK_SIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          test -n "$APK_SIGNER" || { echo "Android apksigner was not found"; exit 1; }
+          "$APK_SIGNER" verify --verbose android/app/build/outputs/apk/release/app-release.apk
 
       - name: Upload APK to draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk "LanKuu_${GITHUB_REF_NAME}_android.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "LanKuu_${GITHUB_REF_NAME}_android.apk"
           gh release upload "$GITHUB_REF_NAME" "LanKuu_${GITHUB_REF_NAME}_android.apk" --clobber
 
   publish-release:

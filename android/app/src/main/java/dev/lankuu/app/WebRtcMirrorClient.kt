@@ -121,7 +121,9 @@ internal class WebRtcMirrorClient(
         val sender = peer.addTrack(track, listOf(STREAM_ID))
             ?: error("Could not add the screen video track")
         sender.getParameters().also { parameters ->
-            parameters.degradationPreference = RtpParameters.DegradationPreference.BALANCED
+            // A mirror is interactive: retain frame cadence and adapt
+            // resolution first instead of building a visible latency queue.
+            parameters.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
             parameters.encodings.firstOrNull()?.apply {
                 minBitrateBps = MIN_VIDEO_BIT_RATE
                 maxBitrateBps = MAX_VIDEO_BIT_RATE
@@ -160,7 +162,7 @@ internal class WebRtcMirrorClient(
     }
 
     private fun exchangeOffer(offer: SessionDescription): SessionDescription {
-        val request = JSONObject()
+        val requestPlain = JSONObject()
             .put("type", offer.type.canonicalForm())
             .put("sdp", offer.description)
             .put("protocolVersion", MIRROR_PROTOCOL_VERSION)
@@ -168,24 +170,36 @@ internal class WebRtcMirrorClient(
             .put("deviceId", deviceId())
             .put("deviceName", deviceName())
             .put("platform", "android")
-            .put("pairingToken", endpoint.pairingToken)
             .toString()
             .toByteArray(StandardCharsets.UTF_8)
-        require(request.size <= MAX_SIGNAL_BYTES) { "WebRTC offer is too large" }
+        val token = endpoint.pairingToken ?: error("Pair this phone with the desktop first")
 
         Socket().use { socket ->
             socket.connect(InetSocketAddress(endpoint.host, endpoint.port), CONNECT_TIMEOUT_MS)
             socket.soTimeout = (SIGNAL_TIMEOUT_SECONDS * 1_000).toInt()
             val output = DataOutputStream(socket.getOutputStream())
+            val input = DataInputStream(socket.getInputStream())
+            val handshake = LanKuuProtocol.beginClientHandshake()
+            output.write(LanKuuProtocol.magic)
+            output.write(handshake.publicKey)
+            output.flush()
+            val serverPublic = ByteArray(32).also(input::readFully)
+            val serverMac = ByteArray(32).also(input::readFully)
+            val key = LanKuuProtocol.finishClientHandshake(handshake, token, serverPublic, serverMac)
+            val prefix = LanKuuProtocol.noncePrefix()
+            val request = prefix + LanKuuProtocol.encrypt(key, prefix, 0, requestPlain)
+            require(request.size <= MAX_SIGNAL_BYTES) { "WebRTC offer is too large" }
             output.writeInt(request.size)
             output.write(request)
             output.flush()
 
-            val input = DataInputStream(socket.getInputStream())
             val answerSize = input.readInt()
             require(answerSize in 1..MAX_SIGNAL_BYTES) { "Invalid response from desktop" }
-            val answerBytes = ByteArray(answerSize)
-            input.readFully(answerBytes)
+            val answerFrame = ByteArray(answerSize)
+            input.readFully(answerFrame)
+            require(answerFrame.size >= 8 + LanKuuProtocol.gcmTagBytes) { "Invalid response from desktop" }
+            val answerPrefix = answerFrame.copyOfRange(0, 8)
+            val answerBytes = LanKuuProtocol.decrypt(key, answerPrefix, 0, answerFrame.copyOfRange(8, answerFrame.size))
             val json = JSONObject(String(answerBytes, StandardCharsets.UTF_8))
             if (json.has("error")) error(json.getString("error"))
             return SessionDescription(
@@ -334,12 +348,12 @@ internal class WebRtcMirrorClient(
         const val VIDEO_TRACK_ID = "lankuu-screen"
         const val STREAM_ID = "lankuu-mirror"
         const val CONTROL_CHANNEL_ID = "lankuu-control"
-        const val MIRROR_PROTOCOL_VERSION = 3
+        const val MIRROR_PROTOCOL_VERSION = 4
         const val VIDEO_FRAME_RATE = 30
-        const val MAX_DIMENSION = 1_280
-        const val MIN_VIDEO_BIT_RATE = 600_000
-        const val START_VIDEO_BIT_RATE = 3_500_000
-        const val MAX_VIDEO_BIT_RATE = 6_000_000
+        const val MAX_DIMENSION = 960
+        const val MIN_VIDEO_BIT_RATE = 450_000
+        const val START_VIDEO_BIT_RATE = 2_000_000
+        const val MAX_VIDEO_BIT_RATE = 4_000_000
         const val CONNECT_TIMEOUT_MS = 5_000
         const val SIGNAL_TIMEOUT_SECONDS = 15L
         const val MAX_SIGNAL_BYTES = 1_048_576

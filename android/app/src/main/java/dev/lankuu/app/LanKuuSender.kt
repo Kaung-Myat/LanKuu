@@ -19,7 +19,7 @@ internal class LanKuuSender(private val resolver: ContentResolver) {
         val failures: List<FileFailure>,
     )
 
-    fun sendText(host: String, port: Int, pairingToken: String, text: String) {
+    fun sendText(host: String, port: Int, pairingToken: String, text: String, onProgress: (Long, Long) -> Unit = { _, _ -> }) {
         val bytes = text.toByteArray(Charsets.UTF_8)
         require(bytes.size.toLong() <= LanKuuProtocol.maxTextBytes) { "Text is too large" }
         bytes.inputStream().use { input ->
@@ -30,15 +30,16 @@ internal class LanKuuSender(private val resolver: ContentResolver) {
                     LanKuuProtocol.Kind.TEXT,
                     "message.txt",
                     bytes.size.toLong(),
-                    pairingToken,
                 ),
+                pairingToken,
                 input,
+                onProgress,
             )
         }
     }
 
-    fun sendFile(host: String, port: Int, pairingToken: String, uri: Uri): String {
-        return sendFile(host, port, pairingToken, uri, fileDetails(uri))
+    fun sendFile(host: String, port: Int, pairingToken: String, uri: Uri, onProgress: (Long, Long) -> Unit = { _, _ -> }): String {
+        return sendFile(host, port, pairingToken, uri, fileDetails(uri), onProgress)
     }
 
     fun sendFiles(
@@ -73,15 +74,18 @@ internal class LanKuuSender(private val resolver: ContentResolver) {
         pairingToken: String,
         uri: Uri,
         details: Pair<String, Long>,
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
     ): String {
         val (name, size) = details
-        require(size >= 0) { "The selected file does not report its size" }
+        require(size in 0..LanKuuProtocol.maxFileBytes) { "The selected file is too large" }
         resolver.openInputStream(uri)?.use { input ->
             send(
                 host,
                 port,
-                LanKuuProtocol.Header(LanKuuProtocol.Kind.FILE, name, size, pairingToken),
+                LanKuuProtocol.Header(LanKuuProtocol.Kind.FILE, name, size),
+                pairingToken,
                 input,
+                onProgress,
             )
         } ?: error("Could not open the selected file")
         return name
@@ -91,22 +95,46 @@ internal class LanKuuSender(private val resolver: ContentResolver) {
         host: String,
         port: Int,
         header: LanKuuProtocol.Header,
+        pairingToken: String,
         source: java.io.InputStream,
+        onProgress: (Long, Long) -> Unit,
     ) {
         Socket().use { socket ->
             socket.connect(InetSocketAddress(host, port), 8_000)
             socket.soTimeout = 30_000
             socket.tcpNoDelay = true
+            socket.sendBufferSize = 4 * 1024 * 1024
+            socket.receiveBufferSize = 1024 * 1024
             val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream(), 1024 * 1024))
-            LanKuuProtocol.writeHeader(output, header)
-            LanKuuProtocol.copyExactly(BufferedInputStream(source, 1024 * 1024), output, header.payloadLength)
+            val handshake = LanKuuProtocol.beginClientHandshake()
+            output.write(LanKuuProtocol.magic)
+            output.write(handshake.publicKey)
+            output.flush()
+            val handshakeInput = DataInputStream(socket.getInputStream())
+            val serverPublic = ByteArray(32).also(handshakeInput::readFully)
+            val serverMac = ByteArray(32).also(handshakeInput::readFully)
+            val key = LanKuuProtocol.finishClientHandshake(handshake, pairingToken, serverPublic, serverMac)
+            val prefix = LanKuuProtocol.noncePrefix()
+            output.write(prefix)
+            LanKuuProtocol.writeFrame(output, LanKuuProtocol.encrypt(key, prefix, 0, LanKuuProtocol.metadata(header)))
+            val inputSource = DataInputStream(BufferedInputStream(source, 1024 * 1024))
+            var copied = 0L
+            onProgress(0, header.payloadLength)
+            for (counter in 1..LanKuuProtocol.chunkCount(header.payloadLength)) {
+                val count = minOf(LanKuuProtocol.chunkBytes.toLong(), header.payloadLength - copied).toInt()
+                val chunk = ByteArray(count)
+                inputSource.readFully(chunk)
+                LanKuuProtocol.writeFrame(output, LanKuuProtocol.encrypt(key, prefix, counter, chunk))
+                copied += count
+                onProgress(copied, header.payloadLength)
+            }
             output.flush()
             socket.shutdownOutput()
 
-            val input = DataInputStream(socket.getInputStream())
-            val acknowledgment = ByteArray(2)
-            input.readFully(acknowledgment)
-            require(acknowledgment.contentEquals(LanKuuProtocol.ackOk)) {
+            val input = handshakeInput
+            val ack = LanKuuProtocol.decrypt(key, prefix, LanKuuProtocol.chunkCount(header.payloadLength) + 1,
+                LanKuuProtocol.readFrame(input, LanKuuProtocol.gcmTagBytes + 2))
+            require(ack.contentEquals("OK".toByteArray(Charsets.US_ASCII))) {
                 "The receiver rejected the transfer"
             }
         }
